@@ -40,6 +40,14 @@ class CleanExpiredBoxes
      */
     protected function cleanExpiredBoxes(): void
     {
+        // Supervisión activa: primero se evalúan desconexiones y posibles abandonos, antes de que limpiarSession()
+        // borre last_activity (la referencia de la última comunicación). Un fallo aquí no frena la limpieza.
+        try {
+            app(\App\Services\SupervisionService::class)->evaluar();
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         // Limpiar usuarios con sesiones que ya no existen en la tabla sessions
         $usersWithOrphanSessions = User::whereNotNull('session_id')
             ->get()
@@ -59,7 +67,13 @@ class CleanExpiredBoxes
 
         foreach ($cajasAsignadas as $caja) {
             $usuario = User::find($caja->asesor_activo_id);
-            
+
+            // Supervisión activa: perder la conexión no libera la caja de una jornada abierta (regla 5). La
+            // desconexión ya quedó registrada por evaluar(); la caja solo la suelta una salida o el administrador.
+            if ($usuario && $caja->reservadaPorJornada()) {
+                continue;
+            }
+
             // Si el usuario no existe o su última actividad fue hace más de 30 minutos, liberar la caja
             if (!$usuario || ($usuario->last_activity && $usuario->last_activity->lt(now()->subMinutes(30)))) {
                 $caja->update([

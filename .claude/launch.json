@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "supervision-demo",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set DB_DATABASE=turnero_huvuba_test&& set SUPERVISION_ACTIVO=true&& set MAIL_MAILER=log&& set SESSION_COOKIE=turnero_demo_session&& cd public&& php -S 127.0.0.1:8010 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"
+      ],
+      "port": 8010
+    }
+  ]
+}

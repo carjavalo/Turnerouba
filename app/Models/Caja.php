@@ -80,6 +80,12 @@ class Caja extends Model
      */
     public function estaOcupada()
     {
+        // Supervisión activa: la caja de una jornada abierta sigue siendo de su asesor aunque haya perdido la conexión
+        // o la sesión (documentation/Modulo_supervision_jornadas.md, regla 5). Nadie más puede tomarla.
+        if ($this->reservadaPorJornada()) {
+            return true;
+        }
+
         if (empty($this->asesor_activo_id) || empty($this->session_id)) {
             return false;
         }
@@ -102,11 +108,27 @@ class Caja extends Model
 
         $ocupadaPorAsesor = $this->asesor_activo_id == $asesorId;
 
-        if ($sessionId) {
+        // La caja reservada por la jornada abierta del asesor es suya aunque vuelva con otra sesión (reconexión).
+        if ($sessionId && !($ocupadaPorAsesor && $this->reservadaPorJornada())) {
             return $ocupadaPorAsesor && $this->session_id === $sessionId;
         }
 
         return $ocupadaPorAsesor;
+    }
+
+    /**
+     * ¿La retiene la jornada abierta de su asesor? Solo con el módulo de supervisión activo.
+     */
+    public function reservadaPorJornada(): bool
+    {
+        if (!\App\Services\JornadaService::activo() || empty($this->asesor_activo_id)) {
+            return false;
+        }
+
+        return Jornada::abiertas()
+            ->where('user_id', $this->asesor_activo_id)
+            ->where('caja_id', $this->id)
+            ->exists();
     }
 
     /**

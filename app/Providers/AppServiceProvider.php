@@ -11,7 +11,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Tiempos de supervisión definidos por el administrador: una lectura por petición.
+        $this->app->scoped(\App\Services\AjustesSupervision::class);
     }
 
     /**
@@ -19,6 +20,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Módulo de supervisión: por ahora lo puede usar cualquier administrador. Si el negocio pide acotarlo,
+        // se cambia aquí (p. ej. con una columna en users) sin tocar rutas ni vistas.
+        \Illuminate\Support\Facades\Gate::define('supervisar', fn (\App\Models\User $user) => $user->esAdministrador());
+
         // ===================================================================
         // NOTA: aquí había un bloque que reescribía en CADA petición
         // `app.url` y la configuración de sesión a partir de la request.

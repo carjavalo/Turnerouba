@@ -215,8 +215,9 @@
                             Continuar
                         </button>
                     @endif
+                    {{-- Cerrar sesión: si el horario de control lo exige, primero pide permiso (popup de abajo) --}}
                     <a href="{{ route('logout') }}"
-                       onclick="event.preventDefault(); document.getElementById('logout-form').submit();"
+                       onclick="event.preventDefault(); window.dispatchEvent(new CustomEvent('pedir-salida'));"
                        class="auth-btn-ghost">
                         Cerrar Sesión
                     </a>
@@ -227,6 +228,8 @@
             <form id="logout-form" action="{{ route('logout') }}" method="POST" style="display: none;">
                 @csrf
             </form>
+
+            @include('asesor.partials.permiso-salida')
         </div>
 
         <!-- Firma en la parte inferior -->

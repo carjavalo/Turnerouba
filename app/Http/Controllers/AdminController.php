@@ -326,6 +326,17 @@ class AdminController extends Controller
         }
 
         DB::transaction(function () use ($usuario) {
+            // Supervisión activa: desactivar la cuenta es una liberación administrativa con responsable (regla 8).
+            if (\App\Services\JornadaService::activo()) {
+                app(\App\Services\JornadaService::class)->cerrar(
+                    $usuario,
+                    \App\Models\Jornada::CIERRE_LIBERACION_ADMIN,
+                    Auth::id(),
+                    'Cuenta desactivada',
+                    'admin'
+                );
+            }
+
             // Módulo libre y sesiones cerradas ya: no espera a que caduquen.
             Caja::where('asesor_activo_id', $usuario->id)->update([
                 'asesor_activo_id' => null,
@@ -405,9 +416,18 @@ class AdminController extends Controller
                 }
 
                 if ($shouldClean) {
+                    // El id de sesión se guarda antes de limpiar: después vale null y where('session_id', null)
+                    // liberaba TODAS las cajas sin sesión.
+                    $sesionUsuario = $user->session_id;
+
                     // Limpiar sesión del usuario
                     $user->limpiarSession();
                     $cleanedUsers++;
+
+                    // Supervisión activa: la caja de una jornada abierta no se suelta por expirar la sesión (regla 9)
+                    if (app(\App\Services\JornadaService::class)->protegeCajaDe($user->id)) {
+                        continue;
+                    }
 
                     // Liberar cualquier caja que el usuario tenga asignada
                     $cajasLiberadas = Caja::where('asesor_activo_id', $user->id)->count();
@@ -422,9 +442,9 @@ class AdminController extends Controller
                     }
 
                     // También liberar cajas que puedan estar asignadas por session_id
-                    $cajasLiberadasPorSession = Caja::where('session_id', $user->session_id)->count();
+                    $cajasLiberadasPorSession = $sesionUsuario ? Caja::where('session_id', $sesionUsuario)->count() : 0;
                     if ($cajasLiberadasPorSession > 0) {
-                        Caja::where('session_id', $user->session_id)->update([
+                        Caja::where('session_id', $sesionUsuario)->update([
                             'asesor_activo_id' => null,
                             'session_id' => null,
                             'fecha_asignacion' => null,
@@ -488,7 +508,21 @@ class AdminController extends Controller
             $cleanedUsers = $usersWithSessions->count();
             $cleanedBoxes = 0;
 
+            $jornadas = app(\App\Services\JornadaService::class);
+
             foreach ($usersWithSessions as $user) {
+                // Supervisión activa: una limpieza masiva cierra sesiones, no jornadas. La caja de una jornada abierta
+                // se conserva y queda registrado; para soltarla está la liberación individual con responsable.
+                if ($jornadas->protegeCajaDe($user->id)) {
+                    $jornadas->registrar(\App\Models\JornadaEvento::LIMPIEZA_SESION, $user->id, $jornadas->jornadaAbierta($user->id), [
+                        'origen' => 'admin',
+                        'actor_id' => Auth::id(),
+                        'detalle' => ['accion' => 'limpiar_todas_las_sesiones'],
+                    ]);
+                    $user->limpiarSession();
+                    continue;
+                }
+
                 // Liberar cualquier caja que el usuario tenga asignada (antes de limpiar sesión)
                 $cajasLiberadas = Caja::where('asesor_activo_id', $user->id)->count();
                 if ($cajasLiberadas > 0) {
@@ -519,14 +553,22 @@ class AdminController extends Controller
                 $user->limpiarSession();
             }
 
-            // Liberar cualquier caja huérfana que pueda haber quedado
+            // Liberar cualquier caja huérfana que pueda haber quedado. Con supervisión activa, la caja de una jornada
+            // abierta no es huérfana aunque su asesor no tenga sesión.
+            $conservar = User::whereNotNull('session_id')->pluck('id');
+            if (\App\Services\JornadaService::activo()) {
+                $conservar = $conservar->merge(
+                    \App\Models\Jornada::abiertas()->whereNotNull('caja_id')->pluck('user_id')
+                )->unique()->values();
+            }
+
             $cajasHuerfanas = Caja::whereNotNull('asesor_activo_id')
-                ->whereNotIn('asesor_activo_id', User::whereNotNull('session_id')->pluck('id'))
+                ->whereNotIn('asesor_activo_id', $conservar)
                 ->count();
 
             if ($cajasHuerfanas > 0) {
                 Caja::whereNotNull('asesor_activo_id')
-                    ->whereNotIn('asesor_activo_id', User::whereNotNull('session_id')->pluck('id'))
+                    ->whereNotIn('asesor_activo_id', $conservar)
                     ->update([
                         'asesor_activo_id' => null,
                         'session_id' => null,
@@ -598,6 +640,18 @@ class AdminController extends Controller
 
             $userName = $user->nombre_completo;
             $cleanedBoxes = 0;
+
+            // Supervisión activa: limpiar la sesión de un asesor desde aquí es una liberación administrativa: cierra
+            // su jornada con el administrador responsable y el motivo (regla 8). La caja se libera abajo, como antes.
+            if (\App\Services\JornadaService::activo() && $user->esAsesor()) {
+                app(\App\Services\JornadaService::class)->cerrar(
+                    $user,
+                    \App\Models\Jornada::CIERRE_LIBERACION_ADMIN,
+                    Auth::id(),
+                    trim((string) $request->input('motivo', '')) ?: 'Limpieza de sesión desde el panel',
+                    'admin'
+                );
+            }
 
             // Liberar cualquier caja que el usuario tenga asignada por ID de usuario
             $cajasLiberadas = Caja::where('asesor_activo_id', $user->id)->count();

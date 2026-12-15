@@ -16,6 +16,13 @@
     } catch (\Throwable $e) {
     }
     try {
+        // Solicitudes de salida esperando a un administrador
+        if (\App\Services\JornadaService::activo()) {
+            $contadores['admin.supervision'] = \App\Models\SolicitudSalida::where('estado', 'pendiente')->count();
+        }
+    } catch (\Throwable $e) {
+    }
+    try {
         $contadores['admin.soporte'] = collect(app(\App\Services\SoporteService::class)->listar())
             ->where('estado', 'nueva')->count();
     } catch (\Throwable $e) {
@@ -32,7 +39,8 @@
         'report' => '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
         'users' => '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
         'tv' => '<rect width="20" height="15" x="2" y="7" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/>',
-        'help' => '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+        'supervision' => '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+        'help' =>'<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
         'salir' => '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
     ];
     $icono = fn ($nombre) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $iconos[$nombre] . '</svg>';
@@ -47,6 +55,10 @@
             ['label' => 'Servicios', 'route' => 'admin.servicios', 'icon' => 'servicios', 'hint' => 'Catálogo de servicios'],
             ['label' => 'Asignación', 'route' => 'admin.asignacion-servicios', 'icon' => 'asignacion', 'hint' => 'Servicios por asesor'],
         ]],
+        // Supervisión: para todos los administradores (Gate supervisar) mientras el módulo esté activo
+        ...(\App\Services\JornadaService::activo() && $user->can('supervisar') ? [['title' => 'Supervisión', 'items' => [
+            ['label' => 'Supervisión', 'route' => 'admin.supervision', 'icon' => 'supervision', 'hint' => 'Asesores en servicio y permisos de salida'],
+        ]]] : []),
         ['title' => 'Análisis', 'items' => [
             ['label' => 'Gráficos', 'route' => 'admin.graficos', 'icon' => 'chart', 'hint' => 'Indicadores'],
             ['label' => 'Reportes', 'route' => 'admin.reportes', 'icon' => 'report', 'hint' => 'Informes en Excel y PDF'],

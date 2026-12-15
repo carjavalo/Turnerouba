@@ -5,6 +5,10 @@ use Illuminate\Http\Request;
 
 define('LARAVEL_START', microtime(true));
 
+// PHP 8.5: evita que avisos de deprecación (p. ej. PDO::MYSQL_ATTR_SSL_CA en vendor)
+// se impriman antes de que Laravel registre su manejador de errores.
+error_reporting(E_ALL & ~E_DEPRECATED);
+
 // Determine if the application is in maintenance mode...
 if (file_exists($maintenance = __DIR__.'/../storage/framework/maintenance.php')) {
     require $maintenance;

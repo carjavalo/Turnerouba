@@ -449,7 +449,7 @@
 </head>
 <body class="bg-gray-100 h-screen">
     <!-- Interfaz de llamado de turnos -->
-    <div class="h-screen flex bg-gray-100 overflow-hidden">
+    <div class="h-screen flex bg-gray-100 overflow-hidden" style="height: calc(100vh - var(--banner-salida, 0px));">
         <!-- Panel Izquierdo -->
         <div class="w-1/2 bg-white panel-left p-6 shadow-lg overflow-y-auto">
             <div class="section-spacing mb-6">
@@ -2063,5 +2063,7 @@
             iniciarAutoLlamado();
         });
     </script>
+    {{-- Supervisión: banner del permiso para salir, latido y aviso al cerrar la pestaña --}}
+    @include('asesor.partials.permiso-salida')
 </body>
 </html>

@@ -26,8 +26,15 @@ class UpdateUserActivity
             $user = Auth::user();
             $currentSessionId = session()->getId();
 
+            // Supervisión: cargar una página completa anula el aviso de «pestaña cerrada» (era una recarga o un cambio
+            // de pantalla, no un cierre).
+            if ($request->isMethod('GET') && !$request->expectsJson() && !$request->ajax()) {
+                \App\Services\SupervisionService::olvidarCierre($user->id);
+            }
+
             // Verificar si la sesión actual coincide con la almacenada
             if ($user->session_id === $currentSessionId) {
+
                 // Throttle: solo actualizar la actividad una vez por minuto por usuario
                 $cacheKey = 'user_activity_' . $user->id;
                 if (Cache::add($cacheKey, true, 60)) {
@@ -35,6 +42,14 @@ class UpdateUserActivity
                         'last_activity' => now(),
                         'last_ip' => $request->ip()
                     ]);
+
+                    // Supervisión activa: si su jornada tenía una desconexión registrada, esto es la reconexión.
+                    // Mismo ritmo que last_activity (como mucho una vez por minuto); nunca rompe la petición.
+                    try {
+                        app(\App\Services\SupervisionService::class)->registrarActividad($user);
+                    } catch (\Throwable $e) {
+                        report($e);
+                    }
                 }
             } else {
                 // Si no hay session_id almacenado, es un login reciente, actualizar la sesión

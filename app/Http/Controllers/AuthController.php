@@ -106,14 +106,27 @@ class AuthController extends Controller
             // dispositivo en su siguiente petición. Esto evita el falso "Sesión Activa
             // Detectada" que dejaba al usuario fuera de su propia cuenta.
             if ($user->tieneSessionActiva() && $user->esDiferenteSession($currentSessionId)) {
-                \DB::table('sessions')->where('id', $user->session_id)->delete();
+                $sesionAnterior = $user->session_id;
+                \DB::table('sessions')->where('id', $sesionAnterior)->delete();
 
-                \App\Models\Caja::where('asesor_activo_id', $user->id)->update([
-                    'asesor_activo_id' => null,
-                    'session_id' => null,
-                    'fecha_asignacion' => null,
-                    'ip_asesor' => null,
-                ]);
+                // Supervisión activa: entrar desde otro equipo no borra la jornada ni suelta su caja (regla 6); queda
+                // registrado y el asesor vuelve a su caja.
+                $jornadas = app(\App\Services\JornadaService::class);
+                $jornada = \App\Services\JornadaService::activo() ? $jornadas->jornadaAbierta($user->id) : null;
+                if ($jornada) {
+                    $jornadas->registrar(\App\Models\JornadaEvento::SESION_REEMPLAZADA, $user->id, $jornada, [
+                        'origen' => 'asesor',
+                        'actor_id' => $user->id,
+                        'detalle' => ['ip_anterior' => $user->last_ip, 'ip_nueva' => $request->ip()],
+                    ]);
+                } else {
+                    \App\Models\Caja::where('asesor_activo_id', $user->id)->update([
+                        'asesor_activo_id' => null,
+                        'session_id' => null,
+                        'fecha_asignacion' => null,
+                        'ip_asesor' => null,
+                    ]);
+                }
 
                 $user->limpiarSession();
             }
@@ -131,10 +144,21 @@ class AuthController extends Controller
                 // Redirigir según el rol
                 if ($user->esAdministrador()) {
                     return redirect()->route('admin.dashboard');
-                } else {
-                    // Para asesores, redirigir a la selección de caja
-                    return redirect()->route('asesor.seleccionar-caja');
                 }
+
+                // Asesor con jornada abierta (reconexión): continúa en su caja; dashboard() la recupera de la base.
+                if (\App\Services\JornadaService::activo()) {
+                    $jornada = app(\App\Services\JornadaService::class)->jornadaAbierta($user->id);
+                    if ($jornada) {
+                        app(\App\Services\SupervisionService::class)->registrarActividad($user);
+                        if ($jornada->caja_id) {
+                            return redirect()->route('asesor.dashboard');
+                        }
+                    }
+                }
+
+                // Para asesores, redirigir a la selección de caja
+                return redirect()->route('asesor.seleccionar-caja');
             } else {
                 return back()->withErrors([
                     'acceso' => 'No se pudo iniciar la sesión. Inténtelo de nuevo.',
@@ -190,6 +214,20 @@ class AuthController extends Controller
 
         // Limpiar información de sesión del usuario y liberar cajas
         if ($user) {
+            // Supervisión: mientras el horario de control lo exija, el asesor solo sale con un permiso aprobado (se
+            // consume aquí, una vez). Sin permiso, o con un turno en atención, se queda dentro y se le explica por qué.
+            // Fuera del horario sale directo. En todos los casos el cierre del servicio queda registrado.
+            if ($user->esAsesor() && \App\Services\JornadaService::activo()) {
+                $salida = app(\App\Services\SalidaService::class)->salir($user);
+                if (!$salida['permitido']) {
+                    if (request()->expectsJson()) {
+                        return response()->json(['success' => false, 'message' => $salida['mensaje']], 409);
+                    }
+
+                    return redirect()->route('asesor.seleccionar-caja')->withErrors(['salida' => $salida['mensaje']]);
+                }
+            }
+
             $user->limpiarSession();
 
             // Liberar cualquier caja que el usuario tenga asignada

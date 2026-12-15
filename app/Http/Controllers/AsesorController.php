@@ -117,6 +117,11 @@ class AsesorController extends Controller
         // Asignar la nueva caja al asesor
         $caja->asignarAsesor($user->id, session()->getId(), $request->ip());
 
+        // Supervisión activa: abre la jornada o, si ya hay una abierta, registra el cambio de caja (nunca dos).
+        if (\App\Services\JornadaService::activo()) {
+            app(\App\Services\JornadaService::class)->asegurarJornada($user, $caja);
+        }
+
         // Guardar la caja seleccionada en la sesión
         session(['caja_seleccionada' => $caja->id]);
 
@@ -194,6 +199,12 @@ class AsesorController extends Controller
                 'fecha_asignacion' => now(),
                 'ip_asesor' => request()->ip()
             ]);
+
+            // Supervisión activa: un asesor trabajando en su caja tiene jornada (p. ej. si el módulo se encendió con
+            // la caja ya tomada). Reutiliza la abierta; nunca crea una segunda.
+            if (\App\Services\JornadaService::activo()) {
+                app(\App\Services\JornadaService::class)->asegurarJornada($user, $caja);
+            }
         }
 
         // Obtener servicios asignados al asesor con estadísticas de turnos
@@ -354,6 +365,11 @@ class AsesorController extends Controller
         // Verificar que el usuario sea asesor
         if (!$user->esAsesor()) {
             return redirect()->route('admin.dashboard');
+        }
+
+        // Supervisión activa: dejar la caja no cierra la jornada; queda abierta sin caja y registrada.
+        if (\App\Services\JornadaService::activo()) {
+            app(\App\Services\JornadaService::class)->salirDeCaja($user);
         }
 
         // Liberar cualquier caja que el usuario tenga asignada

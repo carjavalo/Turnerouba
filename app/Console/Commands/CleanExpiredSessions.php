@@ -56,7 +56,10 @@ class CleanExpiredSessions extends Command
                 $cleanedUsers++;
 
                 // Liberar cualquier caja que el usuario tenga asignada
-                $cajasLiberadas = Caja::where('asesor_activo_id', $user->id)->count();
+                // Supervisión activa: la caja de una jornada abierta no se suelta por expirar la sesión (regla 9)
+                $cajasLiberadas = app(\App\Services\JornadaService::class)->protegeCajaDe($user->id)
+                    ? 0
+                    : Caja::where('asesor_activo_id', $user->id)->count();
                 if ($cajasLiberadas > 0) {
                     Caja::where('asesor_activo_id', $user->id)->update([
                         'asesor_activo_id' => null,

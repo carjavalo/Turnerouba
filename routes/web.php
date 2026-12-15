@@ -135,6 +135,22 @@ Route::middleware(['auth', 'admin.role', 'update.user.activity', 'clean.expired.
     Route::post('/admin/clean-all-sessions', [AdminController::class, 'cleanAllSessions'])->name('admin.clean-all-sessions');
     Route::post('/admin/clean-user-session', [AdminController::class, 'cleanUserSession'])->name('admin.clean-user-session');
 
+    // Supervisión de jornadas (documentation/Modulo_supervision_jornadas.md). Fuera de /api: el POST lleva CSRF.
+    Route::middleware('can:supervisar')->prefix('admin/supervision')->name('admin.supervision')->group(function () {
+        Route::get('/', [App\Http\Controllers\SupervisionController::class, 'index'])->name('');
+        Route::get('/estado', [App\Http\Controllers\SupervisionController::class, 'estado'])->name('.estado');
+        Route::get('/eventos', [App\Http\Controllers\SupervisionController::class, 'eventos'])->name('.eventos');
+        Route::post('/jornadas/{jornada}/liberar', [App\Http\Controllers\SupervisionController::class, 'liberar'])
+            ->whereNumber('jornada')->name('.liberar');
+        Route::post('/salidas/{solicitud}/aprobar', [App\Http\Controllers\SupervisionController::class, 'aprobar'])
+            ->whereNumber('solicitud')->name('.salidas.aprobar');
+        Route::post('/salidas/{solicitud}/rechazar', [App\Http\Controllers\SupervisionController::class, 'rechazar'])
+            ->whereNumber('solicitud')->name('.salidas.rechazar');
+        Route::get('/horario', [App\Http\Controllers\SupervisionController::class, 'horario'])->name('.horario');
+        Route::put('/horario', [App\Http\Controllers\SupervisionController::class, 'guardarHorario'])->name('.horario.guardar');
+        Route::put('/ajustes', [App\Http\Controllers\SupervisionController::class, 'guardarAjustes'])->name('.ajustes.guardar');
+    });
+
     // Rutas para emergencia de turnos
     Route::post('/admin/emergency-turnos', [AdminController::class, 'emergencyTurnos'])->name('admin.emergency-turnos');
     Route::get('/api/servicios-activos', [AdminController::class, 'getServiciosActivos'])->name('api.servicios-activos');
@@ -217,6 +233,12 @@ Route::middleware(['auth', 'asesor.role', 'update.user.activity', 'clean.expired
     Route::post('/asesor/seleccionar-caja', [AsesorController::class, 'procesarSeleccionCaja'])->name('asesor.procesar-seleccion-caja');
     Route::get('/asesor/dashboard', [AsesorController::class, 'dashboard'])->name('asesor.dashboard');
     Route::get('/asesor/cambiar-caja', [AsesorController::class, 'cambiarCaja'])->name('asesor.cambiar-caja');
+
+    // Permiso para cerrar sesión (supervisión, Fase 3). Fuera de /api: los POST llevan CSRF.
+    Route::get('/asesor/salida', [App\Http\Controllers\SalidaController::class, 'estado'])->name('asesor.salida.estado');
+    Route::post('/asesor/salida', [App\Http\Controllers\SalidaController::class, 'solicitar'])->name('asesor.salida.solicitar');
+    Route::delete('/asesor/salida', [App\Http\Controllers\SalidaController::class, 'cancelar'])->name('asesor.salida.cancelar');
+    Route::post('/asesor/salida/cierre', [App\Http\Controllers\SalidaController::class, 'cierre'])->name('asesor.salida.cierre');
 
     // Rutas para gestión de turnos por asesores
     Route::post('/asesor/llamar-siguiente-turno', [AsesorController::class, 'llamarSiguienteTurno'])->name('asesor.llamar-siguiente-turno');
