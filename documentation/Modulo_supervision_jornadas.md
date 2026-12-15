@@ -327,6 +327,20 @@ Con `SUPERVISION_ACTIVO=false` **no cambia nada** en ninguno de ellos.
 - **Historial:** cualquier día (flechas, calendario, «Hoy»), por asesor y tipo. Con un asesor elegido se lee en orden
   del día, con resumen: entrada, salida, tiempo en servicio, cómo terminó e incidencias.
 
+### 10.6 Control de salida solo para asesores seleccionados (2026-12-15)
+- **Por defecto ningún asesor está bajo control.** El administrador los marca en Supervisión → tabla Asesores →
+  «Control de salida» (tabla `supervision_asesores`, con quién lo agregó). En la tabla se ven con la marca «Bajo control».
+- **Bajo control:** pide permiso para cerrar sesión (en el horario de control, que es uno solo para todos), ve el
+  banner y genera correos (solicitud, salida sin permiso, sin módulo).
+- **Sin control:** cierra sesión directo (`salida_sin_control`), sin banner ni correos. Sus eventos (entradas,
+  desconexiones, sin módulo) se registran igual en el historial.
+- Poner o quitar a alguien queda en su historial (`control_activado` / `control_desactivado`, con el administrador);
+  al quitarlo se cancela su solicitud en curso. Regla en `SalidaService::exigePermiso($momento, $userId)`.
+- **Su servicio empieza al iniciar sesión**, aunque no tome módulo (`SalidaService::asegurarServicio`, al entrar, en el
+  latido y al salir). Corrige un hueco: entraba, no tomaba módulo y cerraba sesión sin permiso. En el historial se ve
+  «Inició sesión (aún sin módulo)» y luego «Tomó el módulo N». Los asesores sin control siguen igual (el servicio
+  empieza al tomar módulo).
+
 **Vocabulario:** en el código, `jornadas` es el periodo en que un asesor está en servicio en un módulo (desde que lo
 toma hasta que sale). En pantalla se dice «en servicio». «Jornada» u «horario» en el negocio es la franja de control
 de salidas de la Fase 4.
@@ -475,3 +489,17 @@ salvo con una solicitud (se pide solo desde «Cerrar Sesión»). Base local migr
 
 **Resultado:** 58 pruebas de supervisión pasan. En el navegador: guardar tiempos, «sin módulo» en la tabla e historial
 del martes anterior de un asesor con su resumen.
+
+### Control de salida por asesor, 2026-12-15
+**Nuevos:** migración `2026_12_15_140000_create_supervision_asesores_table`, `PUT admin/supervision/control`,
+`tests/Feature/SupervisionControlAsesoresTest.php` (5 pruebas). **Cambios:** `SalidaService` (`bajoControl`,
+`controlados`, `definirControlados`, `exigePermiso` por asesor), correos y «salida sin permiso» solo para asesores bajo
+control, modal «Asesores bajo control de salida», encabezado del historial en una línea. Las pruebas anteriores marcan a
+sus asesores bajo control. Base local migrada tras respaldo `storage/backups/turnero_huvuba_pre_control_*.sql`.
+
+**Resultado:** 63 pruebas de supervisión pasan; en el navegador, marcar asesores y ver la marca en la tabla.
+
+### Corrección: salida sin módulo de un asesor bajo control, 2026-12-15
+Un asesor bajo control podía iniciar sesión, no tomar módulo y cerrar sesión sin permiso (el permiso solo se exigía con
+servicio abierto, y el servicio empezaba al tomar módulo). Ahora su servicio se abre sin módulo al entrar
+(`JornadaService::abrirSinCaja`), en el latido y, como último cerrojo, en el logout. 3 pruebas nuevas; 66 pasan.

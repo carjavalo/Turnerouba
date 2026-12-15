@@ -27,6 +27,9 @@ class JornadaEvento extends Model
     public const SALIDA_BLOQUEADA = 'salida_bloqueada';
     // Conectado sin módulo más tiempo del permitido (AjustesSupervision: sin_modulo)
     public const SIN_MODULO = 'sin_modulo';
+    // Un administrador puso o quitó al asesor del control de salida
+    public const CONTROL_ACTIVADO = 'control_activado';
+    public const CONTROL_DESACTIVADO = 'control_desactivado';
 
     protected $table = 'jornada_eventos';
 

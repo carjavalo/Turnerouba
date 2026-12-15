@@ -59,7 +59,8 @@ class SupervisionService
 
     /**
      * Conectado sin módulo más de `sin_modulo` minutos: se asume que no está trabajando. Un evento por racha (se
-     * reinicia al tomar un módulo o al desconectarse) y correo si el horario de control está vigente (como D10).
+     * reinicia al tomar un módulo o al desconectarse) y correo solo si el asesor está bajo control y el horario de
+     * control está vigente (como D10).
      */
     private function evaluarSinModulo(CarbonInterface $ahora): int
     {
@@ -87,7 +88,7 @@ class SupervisionService
                         'desde' => \Carbon\Carbon::createFromTimestamp($racha['desde'], config('app.timezone'))->toDateTimeString(),
                     ],
                 ]);
-                if (app(SalidaService::class)->exigePermiso($ahora)) {
+                if (app(SalidaService::class)->exigePermiso($ahora, (int) $id)) {
                     app(NotificadorSupervision::class)->sinModulo($evento);
                 }
                 $racha['avisado'] = true;
@@ -242,7 +243,7 @@ class SupervisionService
         // D10: ¿se fue cuando cerrar sesión exigía permiso y sin un permiso aprobado? Solo eso es «salida sin
         // permiso» (y lo único que se avisará por correo en la Fase 5). Fuera del horario se registra igual, sin etiqueta.
         $salidas = app(SalidaService::class);
-        $sinPermiso = $salidas->exigePermiso($referencia)
+        $sinPermiso = $salidas->exigePermiso($referencia, (int) $jornada->user_id)
             && !\App\Models\SolicitudSalida::where('jornada_id', $jornada->id)->where('estado', \App\Models\SolicitudSalida::APROBADA)->exists();
         $origenId = $jornada->incidencia_evento_id;
 

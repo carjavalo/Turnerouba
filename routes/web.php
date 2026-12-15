@@ -149,6 +149,7 @@ Route::middleware(['auth', 'admin.role', 'update.user.activity', 'clean.expired.
         Route::get('/horario', [App\Http\Controllers\SupervisionController::class, 'horario'])->name('.horario');
         Route::put('/horario', [App\Http\Controllers\SupervisionController::class, 'guardarHorario'])->name('.horario.guardar');
         Route::put('/ajustes', [App\Http\Controllers\SupervisionController::class, 'guardarAjustes'])->name('.ajustes.guardar');
+        Route::put('/control', [App\Http\Controllers\SupervisionController::class, 'guardarControl'])->name('.control.guardar');
     });
 
     // Rutas para emergencia de turnos

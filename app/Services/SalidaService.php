@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\DB;
  * Permiso para cerrar sesión (Fase 3) y horario de control de salidas (Fase 4).
  *
  * Reglas (documentation/Modulo_supervision_jornadas.md, 10.1):
- *  - Solo el logout del asesor pide permiso, y solo mientras el horario de control lo exige (franja o permanente).
+ *  - Solo el logout del asesor pide permiso, solo si el asesor está BAJO CONTROL (lo marca el administrador; por
+ *    defecto nadie) y solo mientras el horario de control lo exige (franja o permanente).
  *  - El permiso es del asesor, de su servicio actual y de su módulo; se usa una vez y vence (vigencia_aprobacion).
  *  - Como mucho una solicitud viva (pendiente o aprobada) por servicio.
  *  - Nadie decide su propia solicitud. Con un turno en atención no se sale, aunque haya permiso (regla 7).
@@ -41,10 +42,16 @@ class SalidaService
         return (string) (DB::table('supervision_configuracion')->orderBy('id')->value('modalidad') ?? self::MODO_DESACTIVADO);
     }
 
-    /** ¿Cerrar sesión pide permiso en este momento? */
-    public function exigePermiso(?CarbonInterface $momento = null): bool
+    /**
+     * ¿Cerrar sesión pide permiso en este momento? Con $userId, además, solo si ese asesor está bajo control. Sin él
+     * responde por el horario (lo que muestra el panel).
+     */
+    public function exigePermiso(?CarbonInterface $momento = null, ?int $userId = null): bool
     {
         if (!JornadaService::activo()) {
+            return false;
+        }
+        if ($userId !== null && !$this->bajoControl($userId)) {
             return false;
         }
 
@@ -61,6 +68,74 @@ class SalidaService
         $hora = $momento->format('H:i:s');
 
         return $hora >= $dia->hora_inicio && $hora < $dia->hora_fin;
+    }
+
+    // ================================================================== asesores bajo control
+
+    /**
+     * Asesor bajo control con sesión: su servicio empieza al iniciar sesión, no al tomar un módulo. Sin esto podía
+     * entrar, no tomar módulo y cerrar sesión sin permiso. Se llama al iniciar sesión, en el latido y al salir.
+     */
+    public function asegurarServicio(User $user): ?Jornada
+    {
+        if (!JornadaService::activo() || !$user->esAsesor() || !$this->bajoControl($user->id)) {
+            return null;
+        }
+
+        return $this->jornadas->jornadaAbierta($user->id) ?? $this->jornadas->abrirSinCaja($user);
+    }
+
+    public function bajoControl(int $userId): bool
+    {
+        try {
+            return DB::table('supervision_asesores')->where('user_id', $userId)->exists();
+        } catch (\Throwable $e) {
+            return false; // sin la tabla (migración pendiente) nadie queda bajo control
+        }
+    }
+
+    /** @return list<int> */
+    public function controlados(): array
+    {
+        try {
+            return DB::table('supervision_asesores')->pluck('user_id')->map(fn ($id) => (int) $id)->all();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Deja bajo control exactamente a estos asesores. Queda en el historial de cada uno quién lo agregó o lo quitó;
+     * al quitarlo se cancelan sus solicitudes vivas (ya no necesita permiso).
+     *
+     * @param list<int> $ids
+     * @return array{agregados: int, quitados: int}
+     */
+    public function definirControlados(array $ids, User $admin): array
+    {
+        $ids = User::whereIn('id', $ids)->where('rol', 'Asesor')->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        return DB::transaction(function () use ($ids, $admin) {
+            $actuales = DB::table('supervision_asesores')->lockForUpdate()->pluck('user_id')->map(fn ($id) => (int) $id)->all();
+            $agregar = array_values(array_diff($ids, $actuales));
+            $quitar = array_values(array_diff($actuales, $ids));
+
+            foreach ($agregar as $id) {
+                DB::table('supervision_asesores')->insert(['user_id' => $id, 'agregado_por' => $admin->id, 'created_at' => now(), 'updated_at' => now()]);
+                $this->jornadas->registrar(JornadaEvento::CONTROL_ACTIVADO, $id, $this->jornadas->jornadaAbierta($id),
+                    ['origen' => 'admin', 'actor_id' => $admin->id]);
+            }
+            if ($quitar) {
+                DB::table('supervision_asesores')->whereIn('user_id', $quitar)->delete();
+                foreach ($quitar as $id) {
+                    $this->jornadas->registrar(JornadaEvento::CONTROL_DESACTIVADO, $id, $this->jornadas->jornadaAbierta($id),
+                        ['origen' => 'admin', 'actor_id' => $admin->id]);
+                }
+                $this->cancelarVivas(SolicitudSalida::vivas()->whereIn('user_id', $quitar)->pluck('id')->all(), 'sin_control');
+            }
+
+            return ['agregados' => count($agregar), 'quitados' => count($quitar)];
+        });
     }
 
     /** Configuración para el panel: modalidad, los siete días y si ahora mismo se exige permiso. */
@@ -112,7 +187,7 @@ class SalidaService
         }
         $this->vencerAprobaciones();
         $jornada = $this->jornadas->jornadaAbierta($user->id);
-        $exige = $jornada !== null && $this->exigePermiso();
+        $exige = $jornada !== null && $this->exigePermiso(null, $user->id);
         $solicitud = $jornada ? $this->ultimaDe($jornada) : null;
         $turno = $this->turnoEnAtencion($user->id);
 
@@ -129,7 +204,7 @@ class SalidaService
         $solicitud = DB::transaction(function () use ($user, $motivo) {
             $this->jornadas->bloquearAsesor($user->id);
             $jornada = $this->jornadas->jornadaAbierta($user->id);
-            if (!$jornada || !$this->exigePermiso()) {
+            if (!$jornada || !$this->exigePermiso(null, $user->id)) {
                 throw new SalidaException('Ahora no necesitas permiso: puedes cerrar sesión directamente.', 409, 'sin_control');
             }
             $this->vencerAprobaciones();
@@ -172,14 +247,19 @@ class SalidaService
         return DB::transaction(function () use ($user) {
             $this->jornadas->bloquearAsesor($user->id);
             $jornada = Jornada::abiertas()->where('user_id', $user->id)->lockForUpdate()->first();
+            if (!$jornada && $this->exigePermiso(null, $user->id)) {
+                // Bajo control y en horario, pero sin servicio abierto (nunca tomó módulo): también necesita permiso.
+                $jornada = $this->jornadas->abrirSinCaja($user);
+            }
             if (!$jornada) {
                 return ['permitido' => true, 'mensaje' => null];
             }
 
-            if (!$this->exigePermiso()) {
-                $modalidad = $this->modalidad();
+            if (!$this->exigePermiso(null, $user->id)) {
+                // Sin control (modo desactivado o asesor no marcado) o fuera de la franja
+                $sinControl = $this->modalidad() === self::MODO_DESACTIVADO || !$this->bajoControl($user->id);
                 $this->cancelarVivas(SolicitudSalida::vivas()->where('jornada_id', $jornada->id)->pluck('id')->all(), 'fuera_horario');
-                $this->jornadas->cerrar($user, $modalidad === self::MODO_DESACTIVADO ? Jornada::CIERRE_SALIDA_SIN_CONTROL : Jornada::CIERRE_FUERA_HORARIO, $user->id, null, 'asesor');
+                $this->jornadas->cerrar($user, $sinControl ? Jornada::CIERRE_SALIDA_SIN_CONTROL : Jornada::CIERRE_FUERA_HORARIO, $user->id, null, 'asesor');
 
                 return ['permitido' => true, 'mensaje' => null];
             }

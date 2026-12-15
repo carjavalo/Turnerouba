@@ -54,7 +54,13 @@ class SupervisionSalidasTest extends TestCase
 
     private function usuario(string $usuario, string $rol = 'Asesor'): User
     {
-        return User::create(['nombre_completo' => ucfirst($usuario), 'nombre_usuario' => $usuario, 'rol' => $rol, 'password' => Hash::make('secreto123')]);
+        $u = User::create(['nombre_completo' => ucfirst($usuario), 'nombre_usuario' => $usuario, 'rol' => $rol, 'password' => Hash::make('secreto123')]);
+        if ($rol === 'Asesor') {
+            // Estas pruebas asumen al asesor bajo control de salida (por defecto nadie lo está)
+            DB::table('supervision_asesores')->insert(['user_id' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+        }
+
+        return $u;
     }
 
     private function modo(string $modalidad): void

@@ -114,6 +114,37 @@ class JornadaService
     }
 
     /**
+     * Abre el servicio sin módulo si el asesor no tiene uno abierto (asesor bajo control que inició sesión: su salida
+     * se controla aunque nunca tome un módulo). Devuelve la jornada abierta.
+     */
+    public function abrirSinCaja(User $user, string $origen = 'asesor'): Jornada
+    {
+        return DB::transaction(function () use ($user, $origen) {
+            $this->bloquearAsesor($user->id);
+            $jornada = Jornada::abiertas()->where('user_id', $user->id)->lockForUpdate()->first();
+            if ($jornada) {
+                return $jornada;
+            }
+
+            $jornada = Jornada::create([
+                'user_id' => $user->id,
+                'caja_id' => null,
+                'estado' => Jornada::ABIERTA,
+                'iniciada_at' => now(),
+                'incidencia' => Jornada::INCIDENCIA_NINGUNA,
+            ]);
+            $this->registrar(JornadaEvento::INICIO, $user->id, $jornada, [
+                'origen' => $origen,
+                'actor_id' => $user->id,
+                'caja_id' => null,
+                'detalle' => ['sin_modulo' => true],
+            ]);
+
+            return $jornada;
+        });
+    }
+
+    /**
      * El asesor dejó su caja a propósito ("Cambiar caja"): la jornada sigue abierta, sin caja, y queda registrado.
      */
     public function salirDeCaja(User $user): void

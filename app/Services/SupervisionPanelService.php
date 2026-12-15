@@ -47,6 +47,7 @@ class SupervisionPanelService
         $cajaDe = Caja::whereIn('asesor_activo_id', $usuarios->keys())->get()->keyBy('asesor_activo_id');
         $cajasPorId = Caja::whereIn('id', $jornadas->pluck('caja_id')->filter()->values())->get()->keyBy('id');
         $sinModulo = SupervisionService::sinModulo();
+        $controlados = array_flip(app(SalidaService::class)->controlados());
 
         // Atención en curso: el turno 'llamado' de hoy más reciente de cada asesor (misma regla del Inicio).
         $llamados = $usuarios->isEmpty() ? collect() : Turno::query()
@@ -92,6 +93,7 @@ class SupervisionPanelService
                 'id' => (int) $u->id,
                 'nombre' => trim((string) ($u->nombre_completo ?: $u->nombre_usuario)) ?: 'Asesor #' . $u->id,
                 'usuario' => $u->nombre_usuario,
+                'controlado' => isset($controlados[$u->id]),
                 'autenticado' => $u->session_id !== null && $sesionesVivas->has($u->session_id),
                 'conexion' => [
                     'conectado' => $conectado,
@@ -146,7 +148,7 @@ class SupervisionPanelService
                 'solicitudes_pendientes' => $cuenta(fn ($f) => ($f['solicitud']['estado'] ?? null) === 'pendiente'),
                 'sin_modulo' => $cuenta(fn ($f) => $f['sin_modulo'] !== null),
             ],
-            'control' => $activo ? $salidas->horario() : null,
+            'control' => $activo ? $salidas->horario() + ['controlados' => count($controlados)] : null,
             'asesores' => $filas,
             'eventos' => $activo ? $this->eventos(['limite' => self::EVENTOS_RECIENTES], $ahora) : [],
         ];

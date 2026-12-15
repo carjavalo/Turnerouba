@@ -75,8 +75,12 @@
     <section class="superficie" aria-labelledby="t-asesores">
         <div class="sup-cabeza">
             <h2 id="t-asesores" class="titulo-seccion">Asesores</h2>
-            <p class="sup-hora" :class="error ? 'texto-error' : 'texto-mudo'" aria-live="polite"
-               x-text="error ? 'Sin conexión con el servidor · se reintentará' : 'Actualizado ' + hora(d.generado)"></p>
+            <div class="sup-cabeza__lado">
+                <p class="sup-hora" :class="error ? 'texto-error' : 'texto-mudo'" aria-live="polite"
+                   x-text="error ? 'Sin conexión con el servidor · se reintentará' : 'Actualizado ' + hora(d.generado)"></p>
+                <button type="button" class="btn-secundario btn-chico" x-show="d.control" @click="$dispatch('control-asesores', asesores)"
+                        x-text="'Control de salida · ' + asesores.filter(x => x.controlado).length"></button>
+            </div>
         </div>
         <div class="overflow-x-auto">
             <table class="tabla-panel tabla-sup">
@@ -97,7 +101,10 @@
                     <template x-for="a in visibles()" :key="a.id">
                         <tr :class="a.incidencia ? 'fila-sup--' + a.incidencia.nivel : ''">
                             <td>
-                                <span class="sup-nombre" x-text="a.nombre"></span>
+                                <span class="sup-nombre">
+                                    <span x-text="a.nombre"></span>
+                                    <span class="sup-marca-control" x-show="a.controlado" title="Pide permiso para salir y genera avisos por correo">Bajo control</span>
+                                </span>
                                 <span class="sup-sub" x-text="a.autenticado ? 'Sesión iniciada' : 'Sin sesión'"></span>
                             </td>
                             <td>
@@ -173,9 +180,9 @@
     {{-- Historial: cualquier día, filtrable por asesor y tipo. Con un asesor elegido cuenta su día en orden, con un
          resumen arriba (entrada, salida, tiempo en servicio, cómo terminó, incidencias). --}}
     <section class="superficie" aria-labelledby="t-eventos">
-        <div class="sup-cabeza">
-            <h2 id="t-eventos" class="titulo-seccion" x-text="tituloHistorial()"></h2>
-            <div class="sup-filtros">
+        <div class="sup-cabeza sup-cabeza--historial">
+            <div class="sup-titulo-dia">
+                <h2 id="t-eventos" class="titulo-seccion" x-text="tituloHistorial()"></h2>
                 <div class="sup-dia" role="group" aria-label="Día del historial">
                     <button type="button" class="accion-icono" aria-label="Día anterior" @click="moverDia(-1)">
                         <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
@@ -187,6 +194,8 @@
                     </button>
                     <button type="button" class="btn-secundario btn-chico" x-show="evFecha !== hoy" @click="evFecha = hoy; cargarEventos()">Hoy</button>
                 </div>
+            </div>
+            <div class="sup-filtros">
                 <label class="sr-only" for="ev-asesor">Asesor</label>
                 <select id="ev-asesor" class="campo" x-model="evAsesor" @change="cargarEventos()">
                     <option value="">Todos los asesores</option>
@@ -353,6 +362,42 @@
         </div>
     </div>
 
+    {{-- Control de salida: a quiénes aplica el permiso para salir y los correos (por defecto a nadie) --}}
+    <div class="envoltorio-modal" x-data="controlAsesores()" @control-asesores.window="abrir($event.detail)" @keydown.escape.window="cerrar()">
+        <div class="modal-panel" x-show="abierto" x-cloak x-transition.opacity @click.self="cerrar()">
+            <div class="modal-panel__caja modal-panel__caja--angosta" role="dialog" aria-modal="true" aria-labelledby="t-control-asesores">
+                <div class="modal-panel__cabeza">
+                    <h2 id="t-control-asesores">Asesores bajo control de salida</h2>
+                    <button type="button" class="accion-icono" aria-label="Cerrar" @click="cerrar()">
+                        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <form class="form-panel" @submit.prevent="guardar()">
+                    <p class="form-ayuda">Los marcados piden permiso para cerrar sesión (en el horario de control) y generan avisos por
+                        correo. Los demás salen sin pedir permiso. El historial se guarda para todos.</p>
+                    <label class="sr-only" for="ctl-buscar">Buscar asesor</label>
+                    <input id="ctl-buscar" type="search" class="campo" placeholder="Buscar asesor" x-model="buscar" x-ref="buscar">
+                    <ul class="sup-control-lista">
+                        <template x-for="a in filtrados()" :key="a.id">
+                            <li><label>
+                                <input type="checkbox" class="casilla" :value="a.id" :checked="marcados.includes(a.id)" @change="alternar(a.id)">
+                                <span x-text="a.nombre"></span>
+                                <span class="sup-sub" x-text="a.usuario"></span>
+                            </label></li>
+                        </template>
+                        <li x-show="!filtrados().length" class="vacio"><p class="vacio__texto">Ningún asesor coincide.</p></li>
+                    </ul>
+                    <p class="sup-sub" x-text="marcados.length ? marcados.length + (marcados.length === 1 ? ' asesor bajo control.' : ' asesores bajo control.') : 'Ningún asesor bajo control: nadie pide permiso para salir.'"></p>
+                    <div class="aviso aviso--error" role="alert" x-show="error"><p x-text="error"></p></div>
+                    <div class="modal-panel__pie">
+                        <button type="button" class="btn-secundario" @click="cerrar()">Cancelar</button>
+                        <button type="submit" class="btn-primario" :disabled="trabajando" x-text="trabajando ? 'Guardando…' : 'Guardar'"></button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     {{-- Tiempos y avisos: umbrales de la detección y a quién llegan los correos --}}
     <div class="envoltorio-modal" x-data="tiemposAvisos()" @configurar-tiempos.window="abrir($event.detail)" @keydown.escape.window="cerrar()">
         <div class="modal-panel" x-show="abierto" x-cloak x-transition.opacity @click.self="cerrar()">
@@ -405,6 +450,7 @@ document.addEventListener('alpine:init', () => {
     const SALIDAS_URL = @json(url('admin/supervision/salidas'));
     const HORARIO_URL = @json(route('admin.supervision.horario.guardar'));
     const AJUSTES_URL = @json(route('admin.supervision.ajustes.guardar'));
+    const CONTROL_URL = @json(route('admin.supervision.control.guardar'));
     const respuesta = r => r.json().catch(() => ({})).then(datos => ({ ok: r.ok, estado: r.status, datos }));
     const mensajeError = (estado, datos, porDefecto) => estado === 419 ? 'La sesión expiró. Recarga la página e inténtalo de nuevo.'
         : (datos.errors ? Object.values(datos.errors)[0][0] : (datos.message || porDefecto));
@@ -444,6 +490,35 @@ document.addEventListener('alpine:init', () => {
                     if (!ok) { this.error = mensajeError(estado, datos, 'No se pudo guardar.'); return; }
                     this.abierto = false;
                     sileo.success({ title: 'Horario guardado', description: datos.exige_ahora ? 'Ahora mismo se pide permiso para salir.' : 'Ahora mismo no se pide permiso para salir.' });
+                    window.dispatchEvent(new CustomEvent('supervision-refrescar'));
+                })
+                .catch(() => { this.trabajando = false; this.error = 'No hay conexión con el servidor.'; });
+        },
+    }));
+
+    Alpine.data('controlAsesores', () => ({
+        abierto: false, lista: [], marcados: [], buscar: '', error: '', trabajando: false,
+        abrir(lista) {
+            Object.assign(this, { lista, marcados: lista.filter(a => a.controlado).map(a => a.id), buscar: '', error: '', trabajando: false, abierto: true });
+            this.$nextTick(() => this.$refs.buscar.focus());
+        },
+        cerrar() { if (!this.trabajando) this.abierto = false; },
+        filtrados() {
+            const q = this.buscar.trim().toLowerCase();
+            return q ? this.lista.filter(a => (a.nombre + ' ' + a.usuario).toLowerCase().includes(q)) : this.lista;
+        },
+        alternar(id) { this.marcados = this.marcados.includes(id) ? this.marcados.filter(x => x !== id) : [...this.marcados, id]; },
+        guardar() {
+            this.trabajando = true; this.error = '';
+            fetch(CONTROL_URL, { method: 'PUT', body: JSON.stringify({ user_ids: this.marcados }),
+                                 headers: { ...JSON_HEADERS, 'Content-Type': 'application/json', 'X-CSRF-TOKEN': TOKEN() } })
+                .then(respuesta)
+                .then(({ ok, estado, datos }) => {
+                    this.trabajando = false;
+                    if (!ok) { this.error = mensajeError(estado, datos, 'No se pudo guardar.'); return; }
+                    this.abierto = false;
+                    window.dispatchEvent(new CustomEvent('asesores-actualizados', { detail: datos.asesores }));
+                    sileo.success({ title: 'Control de salida actualizado', description: this.marcados.length + ' bajo control.' });
                     window.dispatchEvent(new CustomEvent('supervision-refrescar'));
                 })
                 .catch(() => { this.trabajando = false; this.error = 'No hay conexión con el servidor.'; });
@@ -512,6 +587,7 @@ document.addEventListener('alpine:init', () => {
             setInterval(() => { if (!document.hidden) this.refrescar(); }, 10000);
             document.addEventListener('visibilitychange', () => { if (!document.hidden) this.refrescar(); });
             window.addEventListener('supervision-refrescar', () => this.refrescar());
+            window.addEventListener('asesores-actualizados', e => { this.asesores = e.detail; });
         },
         visibles() {
             const f = this.filtro;
@@ -588,8 +664,8 @@ document.addEventListener('alpine:init', () => {
             const x = e.detalle || {};
             if (e.tipo === 'cierre') return { salida_autorizada: 'Cerró sesión con permiso', salida_sin_control: 'Cerró sesión',
                 fuera_horario: 'Cerró sesión (fuera del horario de control)', liberacion_admin: 'Le liberaron el módulo' }[x.motivo] || 'Fin del servicio';
-            if (e.tipo === 'inicio') return 'Entró en servicio' + (e.modulo || x.caja ? ' en el módulo ' + (x.caja || e.modulo) : '');
-            if (e.tipo === 'cambio_caja') return 'Se pasó al módulo ' + (x.caja || e.modulo || '');
+            if (e.tipo === 'inicio') return x.sin_modulo ? 'Inició sesión (aún sin módulo)' : 'Entró en servicio' + (e.modulo || x.caja ? ' en el módulo ' + (x.caja || e.modulo) : '');
+            if (e.tipo === 'cambio_caja') return (x.caja_anterior_id ? 'Se pasó al módulo ' : 'Tomó el módulo ') + (x.caja || e.modulo || '');
             if (e.tipo === 'salida_caja') return 'Dejó el módulo' + (e.modulo ? ' ' + e.modulo : '');
             if (e.tipo === 'desconexion' && x.pestana_cerrada) return 'Cerró la pantalla del turnero';
             return this.tipos[e.tipo] || e.tipo;
@@ -637,14 +713,17 @@ document.addEventListener('alpine:init', () => {
         },
         resumenControl() {
             const c = this.d.control;
+            const n = c.controlados || 0;
+            if (c.modalidad !== 'desactivado' && !n) return 'Ningún asesor bajo control: nadie pide permiso. Márcalos en «Control de salida».';
             if (c.modalidad === 'desactivado') return 'Desactivado: los asesores cierran sesión sin pedir permiso.';
-            if (c.modalidad === 'permanente') return 'Permanente: se pide permiso a toda hora.';
+            const quienes = ' · ' + n + (n === 1 ? ' asesor bajo control' : ' asesores bajo control');
+            if (c.modalidad === 'permanente') return 'Permanente: se pide permiso a toda hora' + quienes + '.';
             const dias = c.dias.filter(x => x.activo);
             if (!dias.length) return 'Franja horaria sin días activos.';
             const iguales = dias.every(x => x.inicio === dias[0].inicio && x.fin === dias[0].fin);
             return 'Franja horaria: ' + (iguales
                 ? dias.map(x => x.nombre.slice(0, 3)).join(', ') + ' de ' + dias[0].inicio + ' a ' + dias[0].fin
-                : dias.map(x => x.nombre.slice(0, 3) + ' ' + x.inicio + '–' + x.fin).join(' · ')) + '.';
+                : dias.map(x => x.nombre.slice(0, 3) + ' ' + x.inicio + '–' + x.fin).join(' · ')) + quienes + '.';
         },
         hora(iso) { return iso ? new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' }) : '—'; },
         duracion(min) {
@@ -659,7 +738,7 @@ document.addEventListener('alpine:init', () => {
         tonoEvento(e) {
             return { desconexion: 'alerta', posible_abandono: 'error', reconexion: 'ok', inicio: 'info', cierre: 'neutro',
                      solicitud_creada: 'alerta', solicitud_aprobada: 'ok', solicitud_rechazada: 'error', salida_bloqueada: 'error',
-                     sin_modulo: 'alerta' }[e.tipo] || 'neutro';
+                     sin_modulo: 'alerta', control_activado: 'info' }[e.tipo] || 'neutro';
         },
         detalleEvento(e) {
             const x = { ...(e.detalle || {}) }, partes = [];
@@ -724,7 +803,18 @@ document.addEventListener('alpine:init', () => {
 .sup-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: .875rem 1rem .5rem; }
 .sup-hora { margin: 0; font-size: .8125rem; }
 .sup-filtros { display: flex; flex-wrap: wrap; gap: .5rem; }
-.sup-filtros .campo { min-width: 12rem; }
+.sup-filtros .campo { width: 13rem; min-width: 0; }
+.sup-cabeza__lado { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .875rem; }
+.sup-titulo-dia { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.sup-cabeza--historial .sup-filtros { flex-wrap: nowrap; }
+@media (max-width: 640px) { .sup-cabeza--historial .sup-filtros { flex-wrap: wrap; } .sup-filtros .campo { width: 100%; } }
+.sup-marca-control { display: inline-block; margin-left: .375rem; padding: .0625rem .4375rem; border-radius: 9999px; font-size: .6875rem; font-weight: 600;
+                     vertical-align: .0625rem; color: #78350f; background: #fef3c7; border: 1px solid #fcd34d; }
+.sup-control-lista { margin: 0; padding: 0; list-style: none; max-height: 22rem; overflow-y: auto; border: 1px solid var(--linea); border-radius: .75rem; }
+.sup-control-lista li { border-top: 1px solid var(--linea); }
+.sup-control-lista li:first-child { border-top: 0; }
+.sup-control-lista label { display: flex; align-items: center; gap: .625rem; padding: .5rem .75rem; cursor: pointer; font-size: .875rem; }
+.sup-control-lista label:hover { background: var(--superficie-suave, #f8fafc); }
 
 /* relative: el texto oculto (.sr-only, absoluto) queda dentro del desplazamiento y no ensancha la página */
 .sup-vista .overflow-x-auto { position: relative; }

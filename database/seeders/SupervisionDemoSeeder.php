@@ -50,6 +50,9 @@ class SupervisionDemoSeeder extends Seeder
                 'nombre_completo' => $nombre, 'nombre_usuario' => $usuario, 'rol' => 'Asesor',
                 'password' => Hash::make('demo-supervision'), 'estado_asesor' => $operativo,
             ]);
+            if ($usuario !== 'diego') { // Diego queda fuera del control de salida
+                DB::table('supervision_asesores')->insert(['user_id' => $asesor->id, 'created_at' => now(), 'updated_at' => now()]);
+            }
             $sesion = 'demo-' . $usuario;
             DB::table('sessions')->insert([
                 'id' => $sesion, 'user_id' => $asesor->id, 'ip_address' => '10.0.0.' . ($i + 10), 'user_agent' => 'demo',

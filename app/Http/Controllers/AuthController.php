@@ -148,6 +148,12 @@ class AuthController extends Controller
 
                 // Asesor con jornada abierta (reconexión): continúa en su caja; dashboard() la recupera de la base.
                 if (\App\Services\JornadaService::activo()) {
+                    // Bajo control de salida: queda en servicio desde que entra, tome o no un módulo.
+                    try {
+                        app(\App\Services\SalidaService::class)->asegurarServicio($user);
+                    } catch (\Throwable $e) {
+                        report($e);
+                    }
                     $jornada = app(\App\Services\JornadaService::class)->jornadaAbierta($user->id);
                     if ($jornada) {
                         app(\App\Services\SupervisionService::class)->registrarActividad($user);

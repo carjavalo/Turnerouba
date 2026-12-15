@@ -29,6 +29,7 @@ class SalidaController extends Controller
         // Una sesión vieja (otro equipo) la expulsa UpdateUserActivity en esta misma petición.
         if (JornadaService::activo()) {
             try {
+                $this->salidas->asegurarServicio($user);
                 $supervision->latido($user, $request->ip());
                 $supervision->evaluarPronto();
             } catch (\Throwable $e) {

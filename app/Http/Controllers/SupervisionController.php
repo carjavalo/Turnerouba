@@ -26,8 +26,7 @@ class SupervisionController extends Controller
         return view('admin.supervision', [
             'datos' => $this->panel->estado(),
             'tipos' => self::tiposDeEvento(),
-            'asesores' => \App\Models\User::where('rol', 'Asesor')->orderBy('nombre_completo')->get(['id', 'nombre_completo', 'nombre_usuario'])
-                ->map(fn ($u) => ['id' => (int) $u->id, 'nombre' => trim((string) ($u->nombre_completo ?: $u->nombre_usuario))])->values(),
+            'asesores' => self::listaAsesores(),
         ]);
     }
 
@@ -74,6 +73,31 @@ class SupervisionController extends Controller
                 'resumen' => $deAsesor ? $this->panel->resumenDia((int) $filtros['user_id'], $fecha) : null,
             ], 200, [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
             ->header('Cache-Control', 'no-store');
+    }
+
+    // ================================================================== asesores bajo control
+
+    public function guardarControl(Request $request, \App\Services\SalidaService $salidas)
+    {
+        $datos = $request->validate(['user_ids' => ['present', 'array'], 'user_ids.*' => ['integer', 'distinct']]);
+        $r = $salidas->definirControlados(array_map('intval', $datos['user_ids']), Auth::user());
+
+        return response()->json(['success' => true, 'message' => 'Asesores bajo control actualizados.', 'asesores' => self::listaAsesores()] + $r);
+    }
+
+    /** Todos los asesores (para el historial y el control de salida), con si están bajo control. */
+    private static function listaAsesores(): array
+    {
+        $controlados = array_flip(app(\App\Services\SalidaService::class)->controlados());
+
+        return \App\Models\User::where('rol', 'Asesor')->orderBy('nombre_completo')
+            ->get(['id', 'nombre_completo', 'nombre_usuario'])
+            ->map(fn ($u) => [
+                'id' => (int) $u->id,
+                'nombre' => trim((string) ($u->nombre_completo ?: $u->nombre_usuario)),
+                'usuario' => $u->nombre_usuario,
+                'controlado' => isset($controlados[$u->id]),
+            ])->values()->all();
     }
 
     // ================================================================== tiempos y avisos
@@ -245,6 +269,8 @@ class SupervisionController extends Controller
             JornadaEvento::SOLICITUD_VENCIDA => 'Permiso vencido sin usar',
             JornadaEvento::SALIDA_BLOQUEADA => 'Intentó salir sin permiso',
             JornadaEvento::SIN_MODULO => 'Conectado sin módulo',
+            JornadaEvento::CONTROL_ACTIVADO => 'Quedó bajo control de salida',
+            JornadaEvento::CONTROL_DESACTIVADO => 'Salió del control de salida',
         ];
     }
 }
